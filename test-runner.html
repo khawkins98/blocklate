@@ -331,6 +331,41 @@ Espero que te sea de ayuda.`;
   for (let i = startIdx9; i < window.__TEST_RESULTS__.tests.length; i++) g9Tests.push(window.__TEST_RESULTS__.tests[i]);
   renderGroup("9. End-to-End File 3 (undrr-homepage_en_fr_partial.xlf)", g9Tests);
 
+  const draftStart = window.__TEST_RESULTS__.tests.length;
+  const draftXml = '<xliff version="1.2"><file source-language="en" target-language="fr"><body><trans-unit id="title"><source>Page title</source><target>Titre initial</target></trans-unit></body></file></xliff>';
+  const draftName = "draft-test-" + Date.now() + ".xlf";
+  win.XEload(draftXml, draftName, false);
+  const draftKey = win.XEState.storeKey;
+  function editTranslation(value) {
+    const input = win.document.querySelector(".seg textarea");
+    input.value = value;
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+  }
+  try {
+    editTranslation("Titre révisé");
+    win.XEload(xml1, "example.xlf", true);
+    win.XEload(draftXml, draftName, false);
+    assertEqual(win.document.querySelector(".seg textarea").value, "Titre révisé", "Switching files saves the last keystroke");
+    const exported = XE.parse(win.XEbuild(), "download.xlf");
+    assertEqual(exported.units[0].loaded[0], "Titre révisé", "A restored draft survives export and reparse");
+    editTranslation("");
+    win.dispatchEvent(new win.Event("pagehide"));
+    assertEqual(JSON.parse(win.localStorage.getItem(draftKey)).tr[0][0], "", "Leaving the page saves a pending edit");
+    win.XEload(draftXml, draftName, false);
+    assertEqual(win.document.querySelector(".seg textarea").value, "", "Reopening respects a deliberately cleared translation");
+    editTranslation("Discard this edit");
+    Array.from(win.document.querySelectorAll("#notices button")).find(b => b.textContent === "Start over").click();
+    assertEqual(win.document.querySelector(".seg textarea").value, "Titre initial", "Starting over discards pending edits and restores the original file");
+    assertEqual(win.localStorage.getItem(draftKey), null, "Starting over removes the saved draft");
+
+    win.localStorage.setItem(draftKey, JSON.stringify({ tr: ["invalid row"] }));
+    win.XEload(draftXml, draftName, false);
+    assertEqual(win.document.querySelector(".seg textarea").value, "Titre initial", "An invalid stored draft leaves the original translation available");
+  } finally {
+    win.localStorage.removeItem(draftKey);
+  }
+  renderGroup("10. Draft recovery", window.__TEST_RESULTS__.tests.slice(draftStart));
+
   // Summary Update
   const summaryEl = document.getElementById("summary");
   const total = window.__TEST_RESULTS__.total;

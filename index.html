@@ -935,30 +935,42 @@ const LANGS = { en: "English", fr: "French", es: "Spanish", ar: "Arabic", ru: "R
 const langName = (c) => LANGS[(c || "").toLowerCase().split("-")[0]] || (c || "?").toUpperCase();
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-function store(get, val) {
-  if (!state.storeKey || state.isSample) return null;
-  try {
-    if (get) return JSON.parse(localStorage.getItem(state.storeKey) || "null");
-    localStorage.setItem(state.storeKey, JSON.stringify(val));
-  } catch (e) { return null; }
+function readDraft() {
+  if (state.isSample) return null;
+  try { return JSON.parse(localStorage.getItem(state.storeKey)); }
+  catch { return null; }
 }
 
 function loadText(text, fileName, isSample) {
   let file;
   try { file = XE.parse(text, fileName); }
   catch (e) { notice(e.message, "bad"); return; }
+  flushDraft();
   state.file = file; state.isSample = !!isSample;
   state.storeKey = "xe:" + fileName + ":" + file.jobId + ":" + text.length;
   state.preAiSnapshot = null;
   state.aiDrafts = new Set();
   state.tr = file.units.map((u) => u.segs.map((s, n) => u.loaded[n] || (u.technical && u.isLangcode && file.tgtLang ? file.tgtLang : u.technical ? u.segs[0].src : "")));
-  const saved = store(true);
+  const saved = readDraft();
   $("#notices").innerHTML = "";
   if (isSample) notice("You're looking at an example file" + (typeof isSample === "string" ? " (" + isSample + ")" : "") + ". Open your own .xlf file to start translating. Changes to examples are not saved.", "", [["Open my file", () => $("#fileInput").click()]]);
-  if (saved && saved.tr) {
+  if (Array.isArray(saved?.tr)) {
     let restored = 0;
-    saved.tr.forEach((arr, ui) => arr && arr.forEach((v, n) => { if (v && state.tr[ui] && n < state.tr[ui].length && file.units[ui].segs[n] && file.units[ui].segs[n].src === saved.src?.[ui]?.[n]) { state.tr[ui][n] = v; restored++; } }));
-    if (restored) notice("Restored " + restored + " translations you typed earlier in this browser (" + new Date(saved.at).toLocaleString() + ").", "good", [["Start over", () => { try { localStorage.removeItem(state.storeKey); } catch (e) {} loadText(text, fileName, isSample); }]]);
+    saved.tr.forEach((row, ui) => {
+      if (!Array.isArray(row) || !state.tr[ui]) return;
+      row.forEach((value, n) => {
+        const seg = file.units[ui].segs[n];
+        if (!seg || typeof value !== "string" || seg.src !== saved.src?.[ui]?.[n]) return;
+        if (value !== state.tr[ui][n]) restored++;
+        state.tr[ui][n] = value;
+      });
+    });
+    if (restored) notice("Restored your draft from this browser (" + new Date(saved.at).toLocaleString() + ").", "good", [["Start over", () => {
+      clearTimeout(saveTimer);
+      saveTimer = 0;
+      try { localStorage.removeItem(state.storeKey); } catch {}
+      loadText(text, fileName, isSample);
+    }]]);
   }
   if (file.units.some((u) => u.loadMismatch)) notice("Part of the existing translation in this file didn't line up with the English, so some lines start empty.", "bad");
   const allText = text;
@@ -1095,11 +1107,26 @@ function applyFilter() {
 }
 
 let saveTimer = 0, previewTimer = 0;
+function flushDraft() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  try {
+    localStorage.setItem(state.storeKey, JSON.stringify({
+      at: Date.now(), tr: state.tr, src: state.file.units.map((u) => u.segs.map((s) => s.src))
+    }));
+  } catch {
+    if (!$("#draftError")) notice("Your browser could not save this draft. Download the file to keep your edits.", "bad").id = "draftError";
+  }
+}
+window.addEventListener("pagehide", flushDraft);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushDraft();
+});
+
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    store(false, { at: Date.now(), tr: state.tr, src: state.file.units.map((u) => u.segs.map((s) => s.src)) });
-  }, 400);
+  if (!state.isSample) saveTimer = setTimeout(flushDraft, 400);
   clearTimeout(previewTimer); previewTimer = setTimeout(renderPreview, 500);
 }
 

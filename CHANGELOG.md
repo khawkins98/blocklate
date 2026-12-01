@@ -4,6 +4,10 @@ All notable changes to Blocklate are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- Save pending translation edits when switching files or leaving the page. Recover deliberately cleared lines when reopening a draft, and show a warning if browser storage cannot save an edit.
+
 ### Added
 
 - Frontier LLM dogfooding test suite (`test-runner.html` and `test-runner.js`, runnable via `npm test`) covering marker permutation, realistic response formats from ChatGPT, Claude, and Gemini, and full end-to-end reconciliation and serialization on all 3 example files.
